@@ -37,14 +37,14 @@ try:
 except ImportError:
     pass
 
-_DEFAULT_LMS_API_BASE = "https://unmixed-virtual-chihuahua.ngrok-free.dev"
-_DEFAULT_LMS_LOCAL_FALLBACK = "http://localhost:9090"
+_DEFAULT_LMS_API_BASE = "https://lms.example.invalid"
+_DEFAULT_LMS_LOCAL_FALLBACK = ""
 
 _lms_client: Optional[httpx.AsyncClient] = None
 
 
 def _lms_api_base() -> str:
-    return os.getenv("LMS_API_BASE", _DEFAULT_LMS_API_BASE).rstrip("/")
+    return os.getenv("LMS_API_BASE", _DEFAULT_LMS_API_BASE).strip().rstrip("/")
 
 
 def _lms_local_fallback() -> Optional[str]:
@@ -115,10 +115,9 @@ async def _lms_request(
         url = f"{base}{path}"
         headers = {**_auth_headers(token, base), **extra_headers}
         logger.info(
-            "[LMS API →] %s %s | accessToken=%s | params=%s | json=%s",
+            "[LMS API →] %s %s | authenticated request | params=%s | json=%s",
             method,
             url,
-            token,
             params,
             kwargs.get("json"),
         )

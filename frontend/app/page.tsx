@@ -39,7 +39,7 @@ export default function Home() {
   }, [stopStream]);
 
   useEffect(() => {
-    void requestCamera();
+    void Promise.resolve().then(requestCamera);
     return () => stopStream();
   }, [requestCamera, stopStream]);
 

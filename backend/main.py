@@ -11,12 +11,13 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from lms_attendance_routes import register_routes as register_lms_routes, router as lms_router
 from lms_client import close_lms_client, get_lms_client
 from session_review import init_review_worker, shutdown_review_poller, start_review_poller
+from redis_client import redis_client
 from face_matching import (
     FACE_API_ONLY_MESSAGE,
     compare_embeddings,
@@ -49,12 +50,6 @@ DEFAULT_CORS_ORIGINS = [
     "http://127.0.0.1:3002",
     "http://localhost:3003",
     "http://127.0.0.1:3003",
-    "https://dev-admin.vedam.org",
-    "https://uat-admin.vedam.org",
-    "https://admin.vedam.org",
-    "https://dev-student.vedam.org",
-    "https://uat-student.vedam.org",
-    "https://student.vedam.org",
 ]
 
 # Vercel previews, ngrok/Cloudflare tunnels, and local/LAN dev (any port).
@@ -108,13 +103,11 @@ app = FastAPI(lifespan=lifespan)
 
 @app.middleware("http")
 async def log_incoming_requests(request: Request, call_next):
-    auth = request.headers.get("authorization", "")
-    access_token = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else None
     logging.getLogger("api").info(
-        "[FE →] %s %s | accessToken=%s",
+        "[FE →] %s %s | authenticated=%s",
         request.method,
         request.url.path,
-        access_token or "(none)",
+        bool(request.headers.get("authorization")),
     )
     response = await call_next(request)
     logging.getLogger("api").info(
@@ -301,6 +294,20 @@ def home():
     return {
         "message": "AI Proctoring Backend Running"
     }
+
+
+@app.get("/health")
+def health():
+    """Operational health check. Redis is required for live LMS attendance."""
+    try:
+        redis_client.ping()
+    except Exception as exc:
+        logging.getLogger("api").warning("Redis health check failed: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Redis is unavailable; live attendance cannot operate",
+        ) from exc
+    return {"status": "ok", "redis": "connected"}
 
 
 def verify_lms_face(

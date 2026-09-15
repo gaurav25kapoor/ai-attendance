@@ -1,4 +1,4 @@
-const TOKEN_KEY = "attendance_auth_token";
+const TOKEN_KEY = "lms_attendance_auth_token";
 
 export function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;

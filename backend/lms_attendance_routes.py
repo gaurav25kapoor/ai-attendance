@@ -111,10 +111,11 @@ def require_lms_token(
     authorization: Annotated[Optional[str], Header()] = None,
 ) -> str:
     if not authorization or not authorization.startswith("Bearer "):
-        logger.warning("[FE →] Missing or invalid Authorization header: %s", authorization)
+        # Never log header values: a malformed value may still contain a credential.
+        logger.warning("[FE →] Missing or invalid Authorization header")
         raise HTTPException(status_code=401, detail="Not authenticated")
     token = authorization.removeprefix("Bearer ").strip()
-    logger.info("[FE →] accessToken received: %s", token)
+    logger.info("[FE →] LMS authentication request received")
     return token
 
 
@@ -361,6 +362,21 @@ def register_routes(
     **_kwargs,
 ) -> None:
     """Bind route handlers that depend on ML helpers from main."""
+
+    @app_router.get("/auth/me")
+    async def lms_auth_me(auth: Dict[str, Any] = Depends(require_lms_auth)):
+        """Return only the identity fields the browser needs; never return the token."""
+        person = auth.get("personDetail") or {}
+        campus = auth.get("campusDetail") or auth.get("campusDto") or {}
+        return {
+            "success": True,
+            "user": {
+                "email": person.get("email"),
+                "name": person.get("name") or person.get("fullName") or person.get("email"),
+                "campus_id": _campus_id_from_auth(auth),
+                "campus_name": campus.get("name"),
+            },
+        }
 
     @app_router.post("/face/register")
     async def lms_register_face(
@@ -828,14 +844,22 @@ def register_routes(
         return {"success": True, "students": students}
 
     @app_router.get("/attendance/snapshot/{class_session_id}/{email}")
-    async def lms_attendance_snapshot(class_session_id: int, email: str):
+    async def lms_attendance_snapshot(
+        class_session_id: int,
+        email: str,
+        _auth: Dict[str, Any] = Depends(require_lms_auth),
+    ):
         snapshot = get_snapshot(class_session_id, email)
         if not snapshot:
             raise HTTPException(status_code=404, detail="Snapshot not found")
         return Response(content=snapshot, media_type="image/jpeg")
 
     @app_router.get("/attendance/failure-snapshot/{class_session_id}/{email}")
-    async def lms_attendance_failure_snapshot(class_session_id: int, email: str):
+    async def lms_attendance_failure_snapshot(
+        class_session_id: int,
+        email: str,
+        _auth: Dict[str, Any] = Depends(require_lms_auth),
+    ):
         snapshot = get_failure_snapshot(class_session_id, email)
         if not snapshot:
             raise HTTPException(status_code=404, detail="Failure snapshot not found")
